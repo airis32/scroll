@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bus Schedule</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #f5f7fa;
+            padding: 20px;
+        }
+
+        .schedule-container {
+            background: white;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        /* 스크롤 힌트 바 */
+        .scroll-hint-bar {
+            background: white;
+            padding: 10px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #e5e7eb;
+            min-height: 42px;
+        }
+
+        /* 왼쪽/오른쪽 힌트 */
+        .scroll-hint {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+
+        .scroll-hint.visible {
+            opacity: 1;
+        }
+
+        .scroll-hint span {
+            color: #64748b;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .scroll-hint svg {
+            flex-shrink: 0;
+        }
+
+        .scroll-hint-left svg {
+            animation: slideLeft 1.5s ease-in-out infinite;
+        }
+
+        .scroll-hint-right svg {
+            animation: slideRight 1.5s ease-in-out infinite;
+        }
+
+        @keyframes slideLeft {
+            0%, 100% { transform: translateX(0); }
+            50% { transform: translateX(-4px); }
+        }
+
+        @keyframes slideRight {
+            0%, 100% { transform: translateX(0); }
+            50% { transform: translateX(4px); }
+        }
+
+        /* 스크롤 가능한 테이블 래퍼 */
+        .table-wrapper {
+            position: relative;
+            overflow-x: auto;
+            overflow-y: visible;
+        }
+
+        /* 왼쪽 그림자 오버레이 */
+        .table-wrapper::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 17px;
+            width: 60px;
+            background: linear-gradient(to right, rgba(255,255,255,0.95), transparent);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 3;
+        }
+
+        .table-wrapper.scrolled-start::before {
+            opacity: 0;
+        }
+
+        .table-wrapper.scrolled-middle::before {
+            opacity: 1;
+        }
+
+        /* 오른쪽 그림자 오버레이 */
+        .table-wrapper::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 17px;
+            width: 60px;
+            background: linear-gradient(to left, rgba(255,255,255,0.95), transparent);
+            pointer-events: none;
+            opacity: 1;
+            transition: opacity 0.3s;
+            z-index: 3;
+        }
+
+        .table-wrapper.scrolled-end::after {
+            opacity: 0;
+        }
+
+        /* 테이블 스타일 */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 1400px;
+        }
+
+        thead {
+            background: #dbeafe;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        th {
+            padding: 12px 16px;
+            text-align: center;
+            font-weight: 600;
+            color: #1e40af;
+            font-size: 14px;
+            border-bottom: 2px solid #3b82f6;
+            white-space: nowrap;
+        }
+
+        th:first-child {
+            text-align: left;
+            position: sticky;
+            left: 0;
+            background: #dbeafe;
+            z-index: 11;
+            min-width: 180px;
+            box-shadow: 2px 0 4px rgba(0,0,0,0.05);
+        }
+
+        tbody tr {
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        tbody tr:hover {
+            background: #f9fafb;
+        }
+
+        td {
+            padding: 14px 16px;
+            text-align: center;
+            font-size: 14px;
+            color: #374151;
+            white-space: nowrap;
+        }
+
+        td:first-child {
+            text-align: left;
+            font-weight: 500;
+            color: #1e40af;
+            position: sticky;
+            left: 0;
+            background: white;
+            z-index: 1;
+            box-shadow: 2px 0 4px rgba(0,0,0,0.05);
+            line-height: 1.3;
+        }
+
+        tbody tr:hover td:first-child {
+            background: #f9fafb;
+        }
+
+        /* 현재 시간 강조 */
+        td.current-time {
+            background: #fef3c7;
+            font-weight: 600;
+            color: #92400e;
+        }
+
+        /* 모바일 최적화 */
+        @media (max-width: 768px) {
+            body {
+                padding: 0;
+            }
+
+            .schedule-container {
+                border-radius: 0;
+            }
+
+            .scroll-hint-bar {
+                padding: 8px 12px;
+                min-height: 36px;
+            }
+
+            .scroll-hint span {
+                font-size: 11px;
+            }
+
+            .scroll-hint svg {
+                width: 16px;
+                height: 16px;
+            }
+
+            /* 테이블 최소 너비 조정 */
+            table {
+                min-width: 900px;
+            }
+
+            th, td {
+                padding: 8px 10px;
+                font-size: 12px;
+            }
+
+            /* 정류장명 컬럼 - 2줄 처리 */
+            th:first-child {
+                min-width: 90px;
+                max-width: 90px;
+                padding: 8px 12px;
+                font-size: 11px;
+                line-height: 1.3;
+            }
+
+            td:first-child {
+                min-width: 90px;
+                max-width: 90px;
+                padding: 8px 12px;
+                font-size: 11px;
+                white-space: normal;
+                word-break: keep-all;
+                line-height: 1.35;
+            }
+
+            /* 시간 컬럼 약간 좁게 */
+            th:not(:first-child),
+            td:not(:first-child) {
+                min-width: 52px;
+                padding: 8px 6px;
+            }
+
+            /* 그림자 오버레이 조정 */
+            .table-wrapper::before,
+            .table-wrapper::after {
+                width: 40px;
+                bottom: 12px;
+            }
+        }
+
+        /* 아주 작은 모바일 (360px 이하) */
+        @media (max-width: 360px) {
+            th:first-child,
+            td:first-child {
+                min-width: 80px;
+                max-width: 80px;
+                font-size: 10px;
+                padding: 6px 10px;
+            }
+
+            th:not(:first-child),
+            td:not(:first-child) {
+                min-width: 48px;
+                padding: 6px 4px;
+                font-size: 11px;
+            }
+        }
+
+        /* 스크롤바 스타일링 */
+        .table-wrapper::-webkit-scrollbar {
+            height: 6px;
+        }
+
+        .table-wrapper::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        .table-wrapper::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+
+        .table-wrapper::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 데스크톱에서만 hover 효과 */
+        @media (hover: hover) {
+            tbody tr:hover {
+                background: #f9fafb;
+            }
+            
+            tbody tr:hover td:first-child {
+                background: #f9fafb;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 상단에 다른 정보가 들어갈 영역 예시 -->
+    <div style="background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+        <h3 style="color: #1e40af; margin-bottom: 8px;">Airport Shuttle Bus Information</h3>
+        <p style="color: #64748b; font-size: 14px; margin-bottom: 4px;">Operating Period: January 1, 2025 - December 31, 2025</p>
+        <p style="color: #64748b; font-size: 14px;">Departure: Every hour from 07:00 to 20:00</p>
+    </div>
+
+    <div class="schedule-container">
+        <!-- 스크롤 힌트 바 -->
+        <div class="scroll-hint-bar">
+            <!-- 왼쪽 스크롤 힌트 -->
+            <div class="scroll-hint scroll-hint-left" id="scrollHintLeft">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+                <span>Swipe to see previous</span>
+            </div>
+
+            <!-- 오른쪽 스크롤 힌트 -->
+            <div class="scroll-hint scroll-hint-right" id="scrollHintRight">
+                <span>Swipe to see more</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+            </div>
+        </div>
+
+        <div class="table-wrapper" id="tableWrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Stops</th>
+                        <th>1R</th>
+                        <th>2R</th>
+                        <th>3R</th>
+                        <th>4R</th>
+                        <th>5R</th>
+                        <th>6R</th>
+                        <th>7R</th>
+                        <th>8R</th>
+                        <th>9R</th>
+                        <th>10R</th>
+                        <th>11R</th>
+                        <th>12R</th>
+                        <th>13R</th>
+                        <th>14R</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Gimhae Int'l Airport</td>
+                        <td>07:00</td>
+                        <td>08:00</td>
+                        <td>09:00</td>
+                        <td>10:00</td>
+                        <td>11:00</td>
+                        <td>12:00</td>
+                        <td>13:00</td>
+                        <td>14:00</td>
+                        <td>15:00</td>
+                        <td>16:00</td>
+                        <td>17:00</td>
+                        <td>18:00</td>
+                        <td>19:00</td>
+                        <td>20:00</td>
+                    </tr>
+                    <tr>
+                        <td>Hanwha Resorts Gyeongju</td>
+                        <td>08:20</td>
+                        <td>09:20</td>
+                        <td>10:20</td>
+                        <td>11:20</td>
+                        <td>12:20</td>
+                        <td>13:20</td>
+                        <td>14:20</td>
+                        <td>15:20</td>
+                        <td>16:20</td>
+                        <td>17:20</td>
+                        <td>18:20</td>
+                        <td>19:20</td>
+                        <td>20:20</td>
+                        <td>21:20</td>
+                    </tr>
+                    <tr>
+                        <td>Dream Center Gyeongju</td>
+                        <td>08:25</td>
+                        <td>09:25</td>
+                        <td>10:25</td>
+                        <td>11:25</td>
+                        <td>12:25</td>
+                        <td>13:25</td>
+                        <td>14:25</td>
+                        <td>15:25</td>
+                        <td>16:25</td>
+                        <td>17:25</td>
+                        <td>18:25</td>
+                        <td>19:25</td>
+                        <td>20:25</td>
+                        <td>21:25</td>
+                    </tr>
+                    <tr>
+                        <td>Lahan Select Gyeongju</td>
+                        <td>08:30</td>
+                        <td>09:30</td>
+                        <td>10:30</td>
+                        <td>11:30</td>
+                        <td>12:30</td>
+                        <td>13:30</td>
+                        <td>14:30</td>
+                        <td>15:30</td>
+                        <td>16:30</td>
+                        <td>17:30</td>
+                        <td>18:30</td>
+                        <td>19:30</td>
+                        <td>20:30</td>
+                        <td>21:30</td>
+                    </tr>
+                    <tr>
+                        <td>Sono Calm Gyeongju</td>
+                        <td>08:35</td>
+                        <td>09:35</td>
+                        <td>10:35</td>
+                        <td>11:35</td>
+                        <td>12:35</td>
+                        <td>13:35</td>
+                        <td>14:35</td>
+                        <td>15:35</td>
+                        <td>16:35</td>
+                        <td>17:35</td>
+                        <td class="current-time">18:35</td>
+                        <td>19:35</td>
+                        <td>20:35</td>
+                        <td>21:35</td>
+                    </tr>
+                    <tr>
+                        <td>Commodore Hotel Gyeongju</td>
+                        <td>08:40</td>
+                        <td>09:40</td>
+                        <td>10:40</td>
+                        <td>11:40</td>
+                        <td>12:40</td>
+                        <td>13:40</td>
+                        <td>14:40</td>
+                        <td>15:40</td>
+                        <td>16:40</td>
+                        <td>17:40</td>
+                        <td>18:40</td>
+                        <td>19:40</td>
+                        <td>20:40</td>
+                        <td>21:40</td>
+                    </tr>
+                    <tr>
+                        <td>Hilton Gyeongju</td>
+                        <td>08:45</td>
+                        <td>09:45</td>
+                        <td>10:45</td>
+                        <td>11:45</td>
+                        <td>12:45</td>
+                        <td>13:45</td>
+                        <td>14:45</td>
+                        <td>15:45</td>
+                        <td>16:45</td>
+                        <td>17:45</td>
+                        <td>18:45</td>
+                        <td>19:45</td>
+                        <td>20:45</td>
+                        <td>21:45</td>
+                    </tr>
+                    <tr>
+                        <td>Nonghyup Gyeongju Hotel</td>
+                        <td>08:50</td>
+                        <td>09:50</td>
+                        <td>10:50</td>
+                        <td>11:50</td>
+                        <td>12:50</td>
+                        <td>13:50</td>
+                        <td>14:50</td>
+                        <td>15:50</td>
+                        <td>16:50</td>
+                        <td>17:50</td>
+                        <td>18:50</td>
+                        <td>19:50</td>
+                        <td>20:50</td>
+                        <td>21:50</td>
+                    </tr>
+                    <tr>
+                        <td>The-K Hotel</td>
+                        <td>08:55</td>
+                        <td>09:55</td>
+                        <td>10:55</td>
+                        <td>11:55</td>
+                        <td>12:55</td>
+                        <td>13:55</td>
+                        <td>14:55</td>
+                        <td>15:55</td>
+                        <td>16:55</td>
+                        <td>17:55</td>
+                        <td>18:55</td>
+                        <td>19:55</td>
+                        <td>20:55</td>
+                        <td>21:55</td>
+                    </tr>
+                    <tr>
+                        <td>Kangdong Resort Private Condo</td>
+                        <td>09:05</td>
+                        <td>10:05</td>
+                        <td>11:05</td>
+                        <td>12:05</td>
+                        <td>13:05</td>
+                        <td>14:05</td>
+                        <td>15:05</td>
+                        <td>16:05</td>
+                        <td>17:05</td>
+                        <td>18:05</td>
+                        <td>19:05</td>
+                        <td>20:05</td>
+                        <td>21:05</td>
+                        <td>22:05</td>
+                    </tr>
+                    <tr>
+                        <td>Kangdong Resort Family Condo</td>
+                        <td>09:10</td>
+                        <td>10:10</td>
+                        <td>11:10</td>
+                        <td>12:10</td>
+                        <td>13:10</td>
+                        <td>14:10</td>
+                        <td>15:10</td>
+                        <td>16:10</td>
+                        <td>17:10</td>
+                        <td>18:10</td>
+                        <td>19:10</td>
+                        <td>20:10</td>
+                        <td>21:10</td>
+                        <td>22:10</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 하단에 다른 정보 예시 -->
+    <div style="background: white; padding: 20px; border-radius: 12px; margin-top: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+        <h4 style="color: #1e40af; margin-bottom: 8px; font-size: 14px;">Important Notes</h4>
+        <ul style="color: #64748b; font-size: 13px; line-height: 1.6; padding-left: 20px;">
+            <li>Please arrive at the stop 5 minutes before departure</li>
+            <li>Limited seating available - First come, first served</li>
+        </ul>
+    </div>
+
+    <script>
+        const tableWrapper = document.getElementById('tableWrapper');
+        const scrollHintLeft = document.getElementById('scrollHintLeft');
+        const scrollHintRight = document.getElementById('scrollHintRight');
+        
+        function updateScrollIndicator() {
+            const scrollLeft = tableWrapper.scrollLeft;
+            const scrollWidth = tableWrapper.scrollWidth;
+            const clientWidth = tableWrapper.clientWidth;
+            
+            // 스크롤 위치 상태 클래스
+            if (scrollLeft <= 10) {
+                // 맨 왼쪽
+                tableWrapper.classList.add('scrolled-start');
+                tableWrapper.classList.remove('scrolled-middle', 'scrolled-end');
+                scrollHintLeft.classList.remove('visible');
+                scrollHintRight.classList.add('visible');
+            } else if (scrollLeft + clientWidth >= scrollWidth - 10) {
+                // 맨 오른쪽
+                tableWrapper.classList.remove('scrolled-start', 'scrolled-middle');
+                tableWrapper.classList.add('scrolled-end');
+                scrollHintLeft.classList.add('visible');
+                scrollHintRight.classList.remove('visible');
+            } else {
+                // 중간
+                tableWrapper.classList.remove('scrolled-start', 'scrolled-end');
+                tableWrapper.classList.add('scrolled-middle');
+                scrollHintLeft.classList.add('visible');
+                scrollHintRight.classList.add('visible');
+            }
+        }
+
+        tableWrapper.addEventListener('scroll', updateScrollIndicator);
+        
+        // 초기 로드시 체크
+        window.addEventListener('load', updateScrollIndicator);
+        window.addEventListener('resize', updateScrollIndicator);
+    </script>
+
+</body>
+</html>
